@@ -1,8 +1,9 @@
 """
 RPG Maker XP Save File Editor - Backend Module
 
-This module handles reading, parsing, editing, and writing .rxdata files.
+This module handles reading, parsing, editing, and writing .rxdata files and PBS text files.
 .rxdata files use zlib compression + marshal serialization.
+PBS files are plain text configuration files used by Pokemon Essentials.
 
 Modules used:
 - marshal: For serializing/deserializing Python objects (built-in Python module)
@@ -10,6 +11,7 @@ Modules used:
 - os, shutil: For file operations and backup management
 - datetime: For timestamp generation
 - json: For JSON conversion of data structures
+- re: For regex parsing of PBS files
 
 Documentation references:
 - marshal: https://docs.python.org/3.12/library/marshal.html
@@ -21,6 +23,7 @@ import zlib
 import os
 import shutil
 import json
+import re
 from datetime import datetime
 from typing import Any, Dict, List, Optional, Tuple
 from pathlib import Path
@@ -29,6 +32,274 @@ from pathlib import Path
 class RXDataError(Exception):
     """Custom exception for RXData file errors."""
     pass
+
+
+class PBSHandler:
+    """
+    Handler for Pokemon Essentials PBS (Plain Text Data) files.
+    
+    PBS format example:
+    #-------------------------------
+    [REPEL]
+    Name = Repel
+    NamePlural = Repels
+    Pocket = 1
+    Price = 400
+    #-------------------------------
+    [SUPERREPEL]
+    Name = Super Repel
+    NamePlural = Super Repels
+    Pocket = 1
+    Price = 700
+    #-------------------------------
+    """
+    
+    def __init__(self):
+        self.data: Dict[str, Dict[str, Any]] = {}
+        self.file_path: Optional[Path] = None
+        self.raw_content: str = ""
+    
+    def load_file(self, filepath: str) -> Dict[str, Dict[str, Any]]:
+        """
+        Load a PBS text file.
+        
+        Args:
+            filepath: Path to the .txt or .pbs file
+            
+        Returns:
+            Dictionary with section names as keys and key-value dicts as values
+            
+        Raises:
+            RXDataError: If file cannot be read
+        """
+        filepath = Path(filepath)
+        
+        if not filepath.exists():
+            raise RXDataError(f"File not found: {filepath}")
+        
+        try:
+            with open(filepath, 'r', encoding='utf-8') as f:
+                content = f.read()
+            
+            self.raw_content = content
+            self.file_path = filepath
+            self.data = self._parse_pbs(content)
+            
+            return self.data
+            
+        except IOError as e:
+            raise RXDataError(f"IO error reading file: {e}")
+    
+    def _parse_pbs(self, content: str) -> Dict[str, Dict[str, Any]]:
+        """
+        Parse PBS format content.
+        
+        Args:
+            content: Raw file content
+            
+        Returns:
+            Parsed data structure
+        """
+        result = {}
+        current_section = None
+        current_data = {}
+        
+        for line in content.split('\n'):
+            line = line.strip()
+            
+            # Skip empty lines and comments
+            if not line or line.startswith('#'):
+                continue
+            
+            # Section header [SECTION_NAME]
+            section_match = re.match(r'^\[([A-Z0-9_]+)\]$', line, re.IGNORECASE)
+            if section_match:
+                # Save previous section
+                if current_section:
+                    result[current_section] = current_data
+                
+                current_section = section_match.group(1)
+                current_data = {}
+                continue
+            
+            # Key = Value pair
+            if '=' in line and current_section:
+                key, value = line.split('=', 1)
+                key = key.strip()
+                value = value.strip()
+                
+                # Parse value type
+                current_data[key] = self._parse_value(value)
+        
+        # Save last section
+        if current_section:
+            result[current_section] = current_data
+        
+        return result
+    
+    def _parse_value(self, value: str) -> Any:
+        """
+        Parse a string value into appropriate Python type.
+        
+        Args:
+            value: String value
+            
+        Returns:
+            Typed value (int, float, bool, list, or str)
+        """
+        # Boolean
+        if value.lower() == 'true':
+            return True
+        elif value.lower() == 'false':
+            return False
+        
+        # Integer
+        try:
+            return int(value)
+        except ValueError:
+            pass
+        
+        # Float
+        try:
+            return float(value)
+        except ValueError:
+            pass
+        
+        # Comma-separated list (common in PBS files)
+        if ',' in value and not value.startswith('"'):
+            parts = [p.strip() for p in value.split(',')]
+            # Try to convert each part
+            parsed_parts = []
+            for part in parts:
+                try:
+                    parsed_parts.append(int(part))
+                except ValueError:
+                    try:
+                        parsed_parts.append(float(part))
+                    except ValueError:
+                        parsed_parts.append(part)
+            return parsed_parts
+        
+        # Quoted string
+        if value.startswith('"') and value.endswith('"'):
+            return value[1:-1]
+        
+        # Plain string
+        return value
+    
+    def save_file(self, filepath: Optional[str] = None) -> str:
+        """
+        Save data back to PBS format.
+        
+        Args:
+            filepath: Optional path to save to (uses original if None)
+            
+        Returns:
+            Formatted PBS content
+            
+        Raises:
+            RXDataError: If no data loaded or cannot write
+        """
+        if not self.data:
+            raise RXDataError("No data to save")
+        
+        target = Path(filepath) if filepath else self.file_path
+        if not target:
+            raise RXDataError("No target file specified")
+        
+        content = self._format_pbs()
+        
+        try:
+            with open(target, 'w', encoding='utf-8') as f:
+                f.write(content)
+            return content
+        except IOError as e:
+            raise RXDataError(f"IO error writing file: {e}")
+    
+    def _format_pbs(self) -> str:
+        """
+        Format data as PBS content.
+        
+        Returns:
+            PBS formatted string
+        """
+        lines = []
+        
+        for section, data in self.data.items():
+            lines.append("#-------------------------------")
+            lines.append(f"[{section}]")
+            
+            for key, value in data.items():
+                formatted_value = self._format_value(value)
+                lines.append(f"{key} = {formatted_value}")
+        
+        return '\n'.join(lines)
+    
+    def _format_value(self, value: Any) -> str:
+        """
+        Format a Python value as PBS string.
+        
+        Args:
+            value: Python value
+            
+        Returns:
+            PBS formatted string
+        """
+        if isinstance(value, bool):
+            return 'true' if value else 'false'
+        elif isinstance(value, list):
+            return ','.join(str(v) for v in value)
+        elif isinstance(value, str):
+            # Quote if contains spaces or special chars
+            if ' ' in value or ',' in value or '=' in value:
+                return f'"{value}"'
+            return value
+        else:
+            return str(value)
+    
+    def update_value(self, path: str, value: Any) -> bool:
+        """
+        Update a value in the PBS data.
+        
+        Path format: "SECTION.key" (e.g., "REPEL.Price")
+        
+        Args:
+            path: Dot-separated path to the value
+            value: New value
+            
+        Returns:
+            True if successful
+        """
+        if '.' not in path:
+            return False
+        
+        parts = path.split('.', 1)
+        section = parts[0]
+        key = parts[1]
+        
+        if section not in self.data:
+            self.data[section] = {}
+        
+        self.data[section][key] = value
+        return True
+    
+    def get_data(self) -> Dict[str, Dict[str, Any]]:
+        """Get current data."""
+        return self.data
+    
+    def to_editable_format(self) -> Dict[str, Any]:
+        """
+        Convert data to frontend-editable format.
+        
+        Returns:
+            Dictionary suitable for JSON serialization
+        """
+        return {
+            'type': 'pbs',
+            'file': str(self.file_path) if self.file_path else '',
+            'sections': list(self.data.keys()),
+            'data': self.data
+        }
 
 
 class RPGMXPSaveEditor:
