@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>RPG Maker XP Save Editor</title>
+    <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>🎮 RPG Maker XP Save Editor</h1>
+            <p class="subtitle">Edit .rxdata save files with ease</p>
+        </header>
+
+        <!-- File Operations Panel -->
+        <section class="panel file-operations">
+            <h2>File Operations</h2>
+            <div class="button-group">
+                <label class="file-upload-btn">
+                    📁 Load Save File
+                    <input type="file" id="fileInput" accept=".rxdata" hidden>
+                </label>
+                <button id="saveBtn" disabled>💾 Save Changes</button>
+                <button id="backupBtn" disabled>📦 Create Backup</button>
+                <button id="downloadBtn" disabled>⬇️ Download</button>
+            </div>
+            <div id="fileInfo" class="file-info"></div>
+        </section>
+
+        <!-- Main Content Area -->
+        <div class="main-content">
+            <!-- Data Tree View -->
+            <section class="panel data-panel">
+                <h2>Save Data Explorer</h2>
+                <div class="toolbar">
+                    <input type="text" id="searchInput" placeholder="Search keys...">
+                    <button id="expandAllBtn">Expand All</button>
+                    <button id="collapseAllBtn">Collapse All</button>
+                </div>
+                <div id="dataTree" class="data-tree"></div>
+            </section>
+
+            <!-- Edit Panel -->
+            <section class="panel edit-panel">
+                <h2>Edit Value</h2>
+                <div id="editForm" class="edit-form">
+                    <div class="form-group">
+                        <label for="editPath">Path:</label>
+                        <input type="text" id="editPath" readonly>
+                    </div>
+                    <div class="form-group">
+                        <label for="editValueType">Type:</label>
+                        <select id="editValueType">
+                            <option value="string">String</option>
+                            <option value="number">Number</option>
+                            <option value="boolean">Boolean</option>
+                            <option value="json">JSON</option>
+                        </select>
+                    </div>
+                    <div class="form-group">
+                        <label for="editValue">Value:</label>
+                        <textarea id="editValue" rows="4"></textarea>
+                    </div>
+                    <div class="button-group">
+                        <button id="applyEditBtn" disabled>Apply Change</button>
+                        <button id="cancelEditBtn">Cancel</button>
+                    </div>
+                </div>
+                <div id="editMessage" class="message"></div>
+            </section>
+        </div>
+
+        <!-- Backups Panel -->
+        <section class="panel backups-panel">
+            <h2>Backups</h2>
+            <button id="refreshBackupsBtn">🔄 Refresh</button>
+            <div id="backupsList" class="backups-list"></div>
+        </section>
+
+        <!-- Status Bar -->
+        <footer id="statusBar" class="status-bar">
+            <span id="statusMessage">Ready</span>
+        </footer>
+    </div>
+
+    <script src="/static/app.js"></script>
+</body>
+</html>
